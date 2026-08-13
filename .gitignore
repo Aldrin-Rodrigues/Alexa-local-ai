@@ -216,3 +216,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+#vscode
+.vscode/*
+
+# local implementation tracking, not shared
+implementation.md
