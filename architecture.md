@@ -1,8 +1,8 @@
 # Voice-to-LLM Assistant — Architecture
 
 A private Alexa Custom Skill that turns an Echo Dot (3rd Gen) into a voice
-frontend for an LLM running locally on a MacBook, connected via a Cloudflare
-Tunnel. Nothing is installed on the Echo Dot itself — it stays a cloud client;
+frontend for an LLM running locally on a MacBook, connected via Tailscale
+Funnel. Nothing is installed on the Echo Dot itself — it stays a cloud client;
 all custom logic lives on the Mac.
 
 ---
@@ -22,9 +22,9 @@ all custom logic lives on the Mac.
                                                           | (intent + slot JSON)
                                                           v
                                              +-------------------------+
-                                             |  Cloudflare Tunnel        |
+                                             |  Tailscale Funnel         |
                                              |  (public HTTPS endpoint,  |
-                                             |   cloudflared daemon)     |
+                                             |   tailscaled daemon)      |
                                              +------------+--------------+
                                                           |
                                                           | forwarded to localhost
@@ -68,22 +68,27 @@ Defined in the Alexa Developer Console:
 - **Interaction model** — one primary intent (e.g. `Ask AI`) with a
   free-form slot (`AMAZON.SearchQuery` or custom slot type) to capture the
   spoken question
-- **Endpoint** — set to HTTPS, pointing at your Cloudflare Tunnel URL
+- **Endpoint** — set to HTTPS, pointing at your Tailscale Funnel URL
 - **Distribution stage** — kept in "Development," never submitted for
   certification, so it's private to your Amazon account only
 
-### 2.4 Cloudflare Tunnel
-- `cloudflared` daemon running on the Mac, run in **quick tunnel** mode
-  (`cloudflared tunnel --url ...`) — no domain purchase, no ongoing cost.
-- Exposes the local backend server (e.g. `localhost:3000`) as a public
-  HTTPS URL with a valid, Alexa-trusted TLS certificate.
-- Quick tunnels get a new `trycloudflare.com` URL on every restart. This is
-  handled by a small wrapper script that:
-  1. Starts `cloudflared` and captures the new URL from its stdout.
-  2. Calls the Alexa Skill Management API (via `ask-cli`) to PATCH the
-     skill's endpoint to the new URL automatically.
-- Named tunnels (permanent subdomain, requires owning a domain) were
-  considered and rejected — not worth the recurring cost for this project.
+### 2.4 Tailscale Funnel
+- `tailscaled` daemon running on the Mac; `tailscale funnel 3000` exposes
+  the local backend server as a public HTTPS URL with a valid, Alexa-trusted
+  TLS certificate. Free for personal use, no domain purchase required.
+- The public hostname is fixed (`<machine-name>.<tailnet>.ts.net`) and does
+  **not** change on restart — no URL-rotation script needed.
+- **Cloudflare Tunnel (quick tunnel mode) was tried first and rejected.**
+  It worked for requests originating near the Mac's own network, but
+  external callers (verified via a third-party fetch, and matching the
+  "unable to reach skill" errors Alexa itself reported) got HTTP 530 —
+  Cloudflare's free/anonymous quick tunnels have no uptime guarantee and
+  are explicitly documented as dev/testing-only, not reliably reachable
+  from arbitrary external networks. Tailscale Funnel doesn't have this
+  failure mode and was substituted in without needing a purchased domain.
+- Named Cloudflare tunnels (permanent subdomain, requires owning a domain)
+  remain rejected for the same reason as before — not worth the recurring
+  cost when Tailscale Funnel gives a free, stable alternative.
 
 ### 2.5 Skill Backend (on the Mac)
 - A small server (Python) using the **ASK SDK** to handle the Alexa request/response envelope.
@@ -91,7 +96,7 @@ Defined in the Alexa Developer Console:
   1. Verify the incoming request is genuinely from Alexa, using the ASK
      SDK's built-in signature verification (SignatureCertChainUrl +
      timestamp). Requests that fail verification are rejected — the
-     Cloudflare Tunnel URL is public, so this is the only thing stopping
+     Tailscale Funnel URL is public, so this is the only thing stopping
      arbitrary callers from reaching the local LLM.
   2. Parse the incoming JSON request from Alexa (intent name + slot values).
   3. Extract the spoken query text.
@@ -99,7 +104,7 @@ Defined in the Alexa Developer Console:
   5. Wrap the LLM's text response into a valid Alexa response JSON
      (`outputSpeech`, optionally `shouldEndSession`).
 - Runs as a local process on the Mac; only reachable from the outside via
-  the Cloudflare Tunnel.
+  Tailscale Funnel.
 - Stateless — no memory of prior queries in v1 (see §5).
 
 ### 2.6 Local LLM Server
