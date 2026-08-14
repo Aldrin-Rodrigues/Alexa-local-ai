@@ -225,3 +225,25 @@ curl -s -X POST https://<machine-name>.<tailnet>.ts.net/alexa -H "Content-Type: 
 
 - Signature/timestamp verification is intentionally **off** in `backend/app.py` right now (Task 8 turns it on) — that's what allows these plain, unsigned `curl` requests to work. Don't expose this server to the public internet before that lands.
 - There's no timeout-fallback handling yet (Task 9) — if Ollama is unreachable or slow, `AskAIIntentHandler` will currently surface as an unhandled exception/500 rather than a graceful spoken fallback.
+
+
+To stop all three services (Funnel, backend, Ollama) and Tailscale itself, run:
+```bash
+pkill -f "tailscale funnel" && echo "funnel stopped" || echo "funnel not running"
+  pkill -f "backend/app.py" && echo "backend stopped" || echo "backend not running"
+  pkill -f "ollama serve" && echo "ollama stopped" || echo "ollama not running"
+  sleep 1
+  echo "--- tailscale down ---"
+  /opt/homebrew/opt/tailscale/bin/tailscale down 2>&1
+  echo "--- stopping tailscale service ---"
+  sudo brew services stop tailscale 2>&1
+```
+
+To stop ollama, run:
+```bash
+osascript -e 'quit app "Ollama"' 2>&1
+  sleep 2
+  pgrep -afl "Ollama\|ollama" || echo "all ollama processes stopped"
+  curl -s -o /dev/null -w "curl to 11434: HTTP %{http_code}\n" --max-time 2 localhost:11434 2>&1 || echo "connection failed (stopped)"
+```
+
